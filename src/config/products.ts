@@ -3,7 +3,7 @@ import type { AgentDefinition } from '../agents/agent.js';
 import type { PermissionRule } from '../governance/permissions.js';
 import type { RoutingPolicy } from '../providers/router.js';
 
-export type ProductStatus = 'pilot' | 'planned' | 'frozen';
+export type ProductStatus = 'pilot' | 'building' | 'planned' | 'frozen';
 
 export interface ProductConfig {
   id: string;
@@ -14,6 +14,8 @@ export interface ProductConfig {
   /** Rules loaded into the permission policy. Everything else is denied. */
   permissions: PermissionRule[];
   notes: string;
+  /** When true, createIntelligence refuses to start without a durable audit sink. */
+  requireDurableAudit?: boolean;
 }
 
 const personal: DataClass[] = ['personal', 'special', 'evidence'];
@@ -88,10 +90,25 @@ export const PRODUCTS: Record<string, ProductConfig> = {
   claimtrace: {
     id: 'claimtrace',
     name: 'ClaimTrace',
-    status: 'frozen',
+    status: 'building',
     routing: { localOnlyClasses: [...personal], cloudAllowed: false, cloudForComplex: false },
-    agents: [],
-    permissions: [],
-    notes: 'Frozen by the owner. No runtime can be created for this product until the freeze is lifted in code review.',
+    requireDurableAudit: true,
+    agents: [
+      {
+        id: 'claim-reviewer',
+        name: 'Claim reviewer',
+        dataClass: 'evidence',
+        tools: ['flag_claim_for_review', 'draft_claim_recommendation', 'record_claim_decision'],
+        systemPrompt:
+          'You help a named claims handler review a claim. You flag issues and draft recommendations with the evidence for each. You never decide, approve, reject or pay a claim yourself: a human handler makes every decision. If evidence is missing, say what is missing. Do not accuse anyone of fraud; say what needs checking.',
+      },
+    ],
+    permissions: [
+      { product: 'claimtrace', actor: 'claim-reviewer', action: 'tool:flag_claim_for_review', effect: 'allow' },
+      { product: 'claimtrace', actor: 'claim-reviewer', action: 'tool:draft_claim_recommendation', effect: 'allow' },
+      { product: 'claimtrace', actor: 'claim-reviewer', action: 'tool:record_claim_decision', effect: 'allow' },
+    ],
+    notes:
+      'Unlocked in the SDK only. Claim data stays on local models. Register record_claim_decision with claimDecision: true: it then needs a human approval and a stored audit entry before and after, or it does not run. The ClaimTrace app itself is built separately.',
   },
 };

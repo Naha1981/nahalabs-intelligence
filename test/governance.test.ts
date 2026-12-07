@@ -4,7 +4,7 @@ import { createHash } from 'node:crypto';
 import { sha256Hex, AuditLog, PermissionPolicy } from '../src/index.js';
 
 test('sha256 matches node crypto on many inputs, including multi-block and unicode', () => {
-  const inputs = ['', 'abc', 'a'.repeat(55), 'a'.repeat(56), 'a'.repeat(64), 'a'.repeat(1000), 'Thabiso Naha, Sandton, R48 000 ✓', 'x'.repeat(119)];
+  const inputs = ['', 'abc', 'a'.repeat(55), 'a'.repeat(56), 'a'.repeat(64), 'a'.repeat(1000), 'Jane Citizen, Pretoria, R48 000 ✓', 'x'.repeat(119)];
   for (const s of inputs) assert.equal(sha256Hex(s), createHash('sha256').update(s).digest('hex'), `input length ${s.length}`);
 });
 

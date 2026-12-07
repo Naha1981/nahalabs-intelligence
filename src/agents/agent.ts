@@ -97,7 +97,7 @@ export class AgentRunner {
         steps.push({ tool: call.tool, ok: true, note: 'ok' });
         messages.push({ role: 'tool', name: call.tool, content: JSON.stringify(result) });
       } catch (e) {
-        if (e instanceof IntelligenceError && (e.code === 'PERMISSION_DENIED' || e.code === 'APPROVAL_DENIED')) {
+        if (e instanceof IntelligenceError && (e.code === 'PERMISSION_DENIED' || e.code === 'APPROVAL_DENIED' || e.code === 'AUDIT_FAILED' || e.code === 'AUDIT_REQUIRED')) {
           steps.push({ tool: call.tool, ok: false, note: e.code });
           messages.push({ role: 'tool', name: call.tool, content: `Error: ${e.message}. Do not try again. Tell the user.` });
         } else {

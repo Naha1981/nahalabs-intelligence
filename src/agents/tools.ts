@@ -19,6 +19,13 @@ export interface ToolDefinition {
   dataClass: DataClass;
   /** Payments, messages to people and other external effects need a human yes. */
   requiresApproval?: boolean;
+  /**
+   * Marks a tool that decides, pays, rejects or settles a claim. Fail-closed:
+   * a human approval is always required (it cannot be switched off), the
+   * approval and the outcome must be stored in the durable audit log, and if
+   * either write fails the tool does not run or its result is withheld.
+   */
+  claimDecision?: boolean;
   run(args: Record<string, string | number | boolean>, ctx: { principal: Principal }): Promise<unknown>;
 }
 
@@ -55,6 +62,11 @@ export class ToolRegistry {
 
   register(tool: ToolDefinition): this {
     if (this.tools.has(tool.id)) throw new Error(`Tool already registered: ${tool.id}`);
+    if (tool.claimDecision) {
+      if (tool.requiresApproval === false) throw new Error(`Claim decision tool "${tool.id}" cannot disable approval`);
+      this.tools.set(tool.id, { ...tool, requiresApproval: true });
+      return this;
+    }
     this.tools.set(tool.id, tool);
     return this;
   }
@@ -86,18 +98,29 @@ export class ToolRegistry {
       this.audit.record(principal, `tool:${toolId}`, 'error', { why: 'invalid arguments' });
       throw e;
     }
+    const strict = tool.claimDecision === true;
     if (tool.requiresApproval) {
-      const yes = await this.approve({ principal, action: `tool:${toolId}`, summary: `${tool.description} (${Object.keys(args).join(', ')})` });
-      this.audit.record(principal, `tool:${toolId}`, yes ? 'approved' : 'rejected');
+      let yes = false;
+      try {
+        yes = (await this.approve({ principal, action: `tool:${toolId}`, summary: `${tool.description} (${Object.keys(args).join(', ')})` })) === true;
+      } catch {
+        yes = false; // an approval step that errors counts as "no"
+      }
+      if (strict) await this.audit.recordDurable(principal, `tool:${toolId}`, yes ? 'approved' : 'rejected');
+      else this.audit.record(principal, `tool:${toolId}`, yes ? 'approved' : 'rejected');
       if (!yes) throw new IntelligenceError('APPROVAL_DENIED', `A person did not approve "${toolId}"`);
     }
+    let result: unknown;
     try {
-      const result = await tool.run(args, { principal });
-      this.audit.record(principal, `tool:${toolId}`, 'ok');
-      return result;
+      result = await tool.run(args, { principal });
     } catch (e) {
-      this.audit.record(principal, `tool:${toolId}`, 'error', { why: 'tool threw' });
+      if (strict) await this.audit.recordDurable(principal, `tool:${toolId}`, 'error', { why: 'tool threw' });
+      else this.audit.record(principal, `tool:${toolId}`, 'error', { why: 'tool threw' });
       throw e;
     }
+    // For claim decisions the result is withheld if the record cannot be stored.
+    if (strict) await this.audit.recordDurable(principal, `tool:${toolId}`, 'ok');
+    else this.audit.record(principal, `tool:${toolId}`, 'ok');
+    return result;
   }
 }

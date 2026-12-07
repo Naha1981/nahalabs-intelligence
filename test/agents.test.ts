@@ -93,8 +93,9 @@ test('an agent that keeps calling tools stops at maxSteps', async () => {
   await assert.rejects(() => ai.runAgent('helper', 'loop'), (e: unknown) => e instanceof IntelligenceError && e.code === 'MAX_STEPS');
 });
 
-test('the frozen ClaimTrace product cannot be built, and unknown products are refused', () => {
-  assert.throws(() => createIntelligence({ product: 'claimtrace', providers: [], store: new MemoryStore() }), (e: unknown) => e instanceof IntelligenceError && e.code === 'PRODUCT_FROZEN');
+test('a frozen product cannot be built, and unknown products are refused', () => {
+  const frozen: ProductConfig = { ...product, id: 'old', status: 'frozen' };
+  assert.throws(() => createIntelligence({ product: frozen, providers: [], store: new MemoryStore() }), (e: unknown) => e instanceof IntelligenceError && e.code === 'PRODUCT_FROZEN');
   assert.throws(() => createIntelligence({ product: 'nope', providers: [], store: new MemoryStore() }), (e: unknown) => e instanceof IntelligenceError && e.code === 'UNKNOWN_PRODUCT');
 });
 

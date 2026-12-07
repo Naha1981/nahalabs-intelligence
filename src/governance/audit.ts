@@ -1,5 +1,5 @@
 import { sha256Hex } from './sha256.js';
-import type { Principal } from '../types.js';
+import { IntelligenceError, type Principal } from '../types.js';
 
 export interface AuditEntry {
   seq: number;
@@ -26,12 +26,38 @@ function canonical(e: Omit<AuditEntry, 'hash'>): string {
 /** Append-only log. Each entry hashes the one before it, so edits, deletions and reordering are detectable. */
 export class AuditLog {
   private entries: AuditEntry[] = [];
+  /** Entries the sink has not confirmed yet. Kept so nothing is silently lost. */
+  private unflushed: AuditEntry[] = [];
+  private sinkFailures = 0;
+  private flushing: Promise<number> | undefined;
   constructor(
     private readonly now: () => Date = () => new Date(),
     private readonly sink?: AuditSink,
   ) {}
 
-  record(
+  /** Number of failed sink writes so far. */
+  get sinkErrorCount(): number {
+    return this.sinkFailures;
+  }
+
+  /** Entries held in memory that the sink has not stored. */
+  pending(): readonly AuditEntry[] {
+    return this.unflushed;
+  }
+
+  /**
+   * Starts from a stored log. Refuses a log whose hash chain is broken, so a
+   * tampered or half-written store is never silently trusted.
+   */
+  static restore(stored: readonly AuditEntry[], now?: () => Date, sink?: AuditSink): AuditLog {
+    const bad = AuditLog.verify(stored);
+    if (bad !== -1) throw new IntelligenceError('AUDIT_FAILED', `Stored audit log is corrupt at entry ${bad}`);
+    const log = new AuditLog(now, sink);
+    log.entries = [...stored];
+    return log;
+  }
+
+  private append(
     principal: Principal,
     action: string,
     outcome: AuditEntry['outcome'],
@@ -49,7 +75,65 @@ export class AuditLog {
     };
     const entry: AuditEntry = { ...base, hash: sha256Hex(canonical(base)) };
     this.entries.push(entry);
-    void this.sink?.append(entry);
+    return entry;
+  }
+
+  /** Retries every entry the sink missed, in order. Returns how many are still unstored. */
+  flush(): Promise<number> {
+    if (!this.sink) return Promise.resolve(0);
+    if (this.flushing) return this.flushing;
+    const sink = this.sink;
+    const run = async (): Promise<number> => {
+      while (this.unflushed.length) {
+        try {
+          await sink.append(this.unflushed[0] as AuditEntry);
+          this.unflushed.shift();
+        } catch {
+          this.sinkFailures++;
+          break;
+        }
+      }
+      return this.unflushed.length;
+    };
+    const p = run().finally(() => {
+      if (this.flushing === p) this.flushing = undefined;
+    });
+    this.flushing = p;
+    return p;
+  }
+
+  /**
+   * For actions that must not happen unless the record is stored first
+   * (claim decisions). Throws AUDIT_FAILED when the sink cannot store it,
+   * and the caller must not go on. The entry stays in the chain and in
+   * pending(), and is retried by flush(), so memory and storage never diverge silently.
+   */
+  async recordDurable(
+    principal: Principal,
+    action: string,
+    outcome: AuditEntry['outcome'],
+    detail?: AuditEntry['detail'],
+  ): Promise<AuditEntry> {
+    if (!this.sink) throw new IntelligenceError('AUDIT_REQUIRED', 'A durable audit sink is required for this action');
+    if ((await this.flush()) > 0) throw new IntelligenceError('AUDIT_FAILED', 'Earlier audit entries are not stored yet');
+    const entry = this.append(principal, action, outcome, detail);
+    this.unflushed.push(entry);
+    if ((await this.flush()) === 0) return entry;
+    throw new IntelligenceError('AUDIT_FAILED', 'Audit write failed: the sink did not store the entry');
+  }
+
+  /** Best effort: keeps the entry in memory and retries the sink later. Never throws. */
+  record(
+    principal: Principal,
+    action: string,
+    outcome: AuditEntry['outcome'],
+    detail?: AuditEntry['detail'],
+  ): AuditEntry {
+    const entry = this.append(principal, action, outcome, detail);
+    if (this.sink) {
+      this.unflushed.push(entry);
+      void this.flush().catch(() => undefined);
+    }
     return entry;
   }
 

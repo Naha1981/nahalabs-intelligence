@@ -1,7 +1,7 @@
 import { AgentRunner, type AgentDefinition, type AgentResult } from './agents/agent.js';
 import { ToolRegistry, type ToolDefinition } from './agents/tools.js';
 import { PRODUCTS, type ProductConfig } from './config/products.js';
-import { AuditLog } from './governance/audit.js';
+import { AuditLog, type AuditSink } from './governance/audit.js';
 import { PermissionPolicy, denyAllApprovals, type ApprovalGate } from './governance/permissions.js';
 import type { ModelProvider } from './providers/provider.js';
 import { ProviderRouter } from './providers/router.js';
@@ -14,6 +14,8 @@ export interface IntelligenceOptions {
   providers: ModelProvider[];
   approve?: ApprovalGate;
   store: KeyValueStore;
+  /** Where audit entries are stored. Required for products with requireDurableAudit. */
+  auditSink?: AuditSink;
   now?: () => Date;
 }
 
@@ -36,7 +38,10 @@ export function createIntelligence(o: IntelligenceOptions): Intelligence {
     throw new IntelligenceError('PRODUCT_FROZEN', `${product.name} is frozen. No runtime is created for it.`);
   }
   const now = o.now ?? (() => new Date());
-  const audit = new AuditLog(now);
+  if (product.requireDurableAudit && !o.auditSink) {
+    throw new IntelligenceError('AUDIT_REQUIRED', `${product.name} needs a durable audit sink (auditSink).`);
+  }
+  const audit = new AuditLog(now, o.auditSink);
   const permissions = new PermissionPolicy([...product.permissions]);
   const router = new ProviderRouter(o.providers, product.routing, permissions, audit);
   const tools = new ToolRegistry(permissions, audit, o.approve ?? denyAllApprovals);

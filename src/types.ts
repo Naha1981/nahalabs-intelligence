@@ -51,7 +51,10 @@ export class IntelligenceError extends Error {
       | 'UNKNOWN_PRODUCT'
       | 'MAX_STEPS'
       | 'PROVIDER_FAILED'
-      | 'LICENCE',
+      | 'LICENCE'
+      | 'AUDIT_FAILED'
+      | 'AUDIT_REQUIRED'
+      | 'QUEUE_WRITE_FAILED',
     message: string,
   ) {
     super(message);
