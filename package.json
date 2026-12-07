@@ -1,0 +1,20 @@
+{
+  "name": "@nahalabs/intelligence",
+  "version": "0.1.0",
+  "description": "NahaLabs Intelligence SDK: one interface for local and cloud AI, agents, tools, voice, offline queue, permissions and audit.",
+  "type": "module",
+  "main": "dist/src/index.js",
+  "types": "dist/src/index.d.ts",
+  "license": "UNLICENSED",
+  "private": true,
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "tsc -p tsconfig.json && node --test dist/test/*.test.js",
+    "example": "tsc -p tsconfig.json && node dist/examples/yfc-tutor.js"
+  },
+  "devDependencies": {
+    "@types/node": "^22.0.0",
+    "typescript": "^5.6.0"
+  }
+}
